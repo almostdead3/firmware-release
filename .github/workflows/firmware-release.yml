@@ -1,0 +1,52 @@
+name: Firmware to Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Direct download link of the firmware"
+        required: true
+        type: string
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+      filename:
+        description: "Save as (optional, e.g. firmware.zip)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      URL: ${{ inputs.url }}
+      TAG: ${{ inputs.tag }}
+      FILENAME: ${{ inputs.filename }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Download firmware
+        run: |
+          mkdir firmware && cd firmware
+          if [ -n "$FILENAME" ]; then
+            curl -fL --retry 3 -o "$(basename -- "$FILENAME")" "$URL"
+          else
+            curl -fL --retry 3 -OJ "$URL"
+          fi
+          ls -lh
+          sha256sum -- * | tee ../SHA256SUMS.txt
+
+      - name: Upload to GitHub Release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" firmware/* SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" firmware/* SHA256SUMS.txt \
+              --title "Firmware $TAG" \
+              --notes "Source: $URL"
+          fi
